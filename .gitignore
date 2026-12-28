@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local encrypted evidence storage & logs
+.storage/
+*.log
+logs/
+coverage/
+playwright-report/
+test-results/
+
+# Hardhat / Solidity
+contracts/cache/
+contracts/artifacts/
+contracts/typechain-types/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

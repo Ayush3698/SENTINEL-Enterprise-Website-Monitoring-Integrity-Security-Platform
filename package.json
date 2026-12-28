@@ -1,0 +1,49 @@
+{
+  "name": "sentinel-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SENTINEL — Integrated Website Operations, Security & Visibility Platform for LaunchPixel",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,worker,web,demo -c blue,magenta,cyan,yellow \"npm run dev --workspace=@sentinel/api\" \"npm run worker --workspace=@sentinel/api\" \"npm run dev --workspace=@sentinel/web\" \"npm run dev --workspace=@sentinel/demo-target\"",
+    "dev:api": "npm run dev --workspace=@sentinel/api",
+    "dev:worker": "npm run worker --workspace=@sentinel/api",
+    "dev:web": "npm run dev --workspace=@sentinel/web",
+    "dev:demo": "npm run dev --workspace=@sentinel/demo-target",
+    "build": "npm run build --workspace=@sentinel/shared && npm run build --workspace=@sentinel/api && npm run build --workspace=@sentinel/web",
+    "build:shared": "npm run build --workspace=@sentinel/shared",
+    "db:generate": "npm run db:generate --workspace=@sentinel/api",
+    "db:migrate": "npm run db:migrate --workspace=@sentinel/api",
+    "db:deploy": "npm run db:deploy --workspace=@sentinel/api",
+    "db:seed": "npm run db:seed --workspace=@sentinel/api",
+    "admin:bootstrap": "npm run admin:bootstrap --workspace=@sentinel/api",
+    "test": "npm run test --workspace=@sentinel/api",
+    "test:all": "npm run test --workspace=@sentinel/shared && npm run test --workspace=@sentinel/api && npm run test --workspace=@sentinel/web",
+    "test:contracts": "npm --prefix contracts test",
+    "typecheck": "npm run build:shared && npm run typecheck --workspace=@sentinel/api && npm run typecheck --workspace=@sentinel/web",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "overrides": {
+    "cron-parser": "5.12.0",
+    "semver": "7.8.6"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true,
+    "argon2@0.41.1": true,
+    "esbuild@0.28.2": true,
+    "msgpackr-extract@3.0.7": true
+  }
+}

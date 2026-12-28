@@ -1,0 +1,1106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum OrganizationType {
+  AGENCY
+  CLIENT
+}
+
+enum RoleName {
+  PLATFORM_ADMIN
+  OPERATOR
+  CLIENT_ADMIN
+  CLIENT_VIEWER
+}
+
+enum WebsiteEnvironment {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+  DEMO
+}
+
+enum Criticality {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum HealthStatus {
+  OPERATIONAL
+  DEGRADED
+  DOWN
+  UNKNOWN
+  MAINTENANCE
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+  REVOKED
+}
+
+enum ScanType {
+  AVAILABILITY
+  DNS
+  TLS
+  INTEGRITY
+  SEO
+}
+
+enum ScanStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  SKIPPED_MAINTENANCE
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum FindingType {
+  SCRIPT_ADDED
+  SCRIPT_REMOVED
+  SCRIPT_HASH_CHANGED
+  RESOURCE_ADDED
+  RESOURCE_REMOVED
+  RESOURCE_MODIFIED
+  REDIRECT_CHANGED
+  HEADER_ADDED
+  HEADER_REMOVED
+  HEADER_CHANGED
+  FINGERPRINT_CHANGED
+  HTTPS_DOWNGRADE
+  TLS_EXPIRING_SOON
+  TLS_INVALID
+  OUTAGE_CONFIRMED
+  DNS_CHANGED
+  SEO_ISSUE
+}
+
+enum FindingStatus {
+  NEW
+  ACKNOWLEDGED
+  INVESTIGATING
+  RESOLVED
+  FALSE_POSITIVE
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  INVESTIGATING
+  RESOLVED
+  REOPENED
+}
+
+enum RetentionStatus {
+  ACTIVE
+  LEGAL_HOLD
+  EXPIRING_SOON
+  ARCHIVED
+  PURGED
+}
+
+enum AnchorStatus {
+  PENDING
+  ANCHORED
+  FAILED
+  DISABLED
+}
+
+enum IntegrationProvider {
+  GA4
+  GSC
+}
+
+enum PerformanceDataSource {
+  LAB
+  FIELD
+}
+
+enum ReportType {
+  WEBSITE_HEALTH
+  SECURITY_MONITORING
+  INCIDENT
+  WEBSITE_CHANGE
+  PERFORMANCE
+  ANALYTICS
+  MONTHLY_CLIENT
+  EVIDENCE_VERIFICATION
+}
+
+enum ReportFormat {
+  PDF
+  CSV
+}
+
+enum ReportStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+// ============================================================================
+// IDENTITY, TENANCY & RBAC
+// ============================================================================
+
+model Organization {
+  id           String           @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String           @unique
+  type         OrganizationType @default(CLIENT)
+  contactEmail String?
+  isActive     Boolean          @default(true)
+  isDemoData   Boolean          @default(false)
+  createdAt    DateTime         @default(now()) @db.Timestamptz
+  updatedAt    DateTime         @updatedAt @db.Timestamptz
+
+  clients                Client[]
+  memberships            Membership[]
+  websites               Website[]
+  domainVerifications    DomainVerification[]
+  monitoringConfigs      MonitoringConfiguration[]
+  maintenanceWindows     MaintenanceWindow[]
+  scans                  Scan[]
+  scanObservations       ScanObservation[]
+  resourceInventories    ResourceInventory[]
+  findings               Finding[]
+  incidents              Incident[]
+  incidentNotes          IncidentNote[]
+  incidentTimelineEvents IncidentTimelineEvent[]
+  evidence               Evidence[]
+  evidenceManifests      EvidenceManifest[]
+  blockchainAnchors      BlockchainAnchor[]
+  analyticsConnections   AnalyticsConnection[]
+  analyticsSnapshots     AnalyticsSnapshot[]
+  searchConsoleSnapshots SearchConsoleSnapshot[]
+  performanceSnapshots   PerformanceSnapshot[]
+  seoCheckSnapshots      SeoCheckSnapshot[]
+  notifications          Notification[]
+  notificationPrefs      NotificationPreference[]
+  reports                Report[]
+  reportDownloads        ReportDownload[]
+  auditLogs              AuditLog[]
+  loginHistories         LoginHistory[]
+  backgroundJobs         BackgroundJob[]
+  userInvites            UserInvite[]
+
+  @@index([type, isActive])
+}
+
+model Client {
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @db.Uuid
+  name                String
+  slug                String
+  industry            String?
+  primaryContactName  String?
+  primaryContactEmail String?
+  notificationEmail   String?
+  notes               String?
+  isArchived          Boolean   @default(false)
+  archivedAt          DateTime? @db.Timestamptz
+  isDemoData          Boolean   @default(false)
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships  Membership[]
+  websites     Website[]
+  evidence     Evidence[]
+  reports      Report[]
+  userInvites  UserInvite[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, isArchived])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        RoleName         @unique
+  description String
+  createdAt   DateTime         @default(now()) @db.Timestamptz
+  permissions RolePermission[]
+  memberships Membership[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique
+  passwordHash        String
+  fullName            String
+  isActive            Boolean   @default(true)
+  mfaEnabled          Boolean   @default(false)
+  mfaSecretEncrypted  String?
+  mfaPendingEncrypted String?
+  mfaBackupCodeHashes String[]  @default([])
+  failedLoginCount    Int       @default(0)
+  lockedUntil         DateTime? @db.Timestamptz
+  lastLoginAt         DateTime? @db.Timestamptz
+  passwordChangedAt   DateTime? @db.Timestamptz
+  deactivatedAt       DateTime? @db.Timestamptz
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @db.Timestamptz
+
+  memberships        Membership[]
+  refreshTokens      RefreshToken[]
+  resetTokens        PasswordResetToken[]
+  sentInvites        UserInvite[]             @relation("SentInvites")
+  assignedIncidents  Incident[]               @relation("AssignedIncidents")
+  createdIncidents   Incident[]               @relation("CreatedIncidents")
+  incidentNotes      IncidentNote[]
+  reviewedFindings   Finding[]                @relation("ReviewedFindings")
+  notifications      Notification[]
+  notificationPrefs  NotificationPreference[]
+  generatedReports   Report[]
+  reportDownloads    ReportDownload[]
+  auditLogs          AuditLog[]
+  loginHistories     LoginHistory[]
+  timelineEvents     IncidentTimelineEvent[]
+  maintenanceWindows MaintenanceWindow[]
+  analyticsConns     AnalyticsConnection[]
+  updatedSettings    PlatformSetting[]
+
+  @@index([isActive])
+}
+
+model Membership {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  organizationId String   @db.Uuid
+  clientId       String?  @db.Uuid
+  roleId         String   @db.Uuid
+  isPrimary      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+  updatedAt      DateTime @updatedAt @db.Timestamptz
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, roleId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  tokenHash         String    @unique
+  familyId          String    @db.Uuid
+  replacedByTokenId String?   @db.Uuid
+  expiresAt         DateTime  @db.Timestamptz
+  revokedAt         DateTime? @db.Timestamptz
+  revocationReason  String?
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model UserInvite {
+  id             String    @id @default(uuid()) @db.Uuid
+  email          String
+  fullName       String
+  roleName       RoleName
+  organizationId String    @db.Uuid
+  clientId       String?   @db.Uuid
+  tokenHash      String    @unique
+  invitedById    String    @db.Uuid
+  expiresAt      DateTime  @db.Timestamptz
+  acceptedAt     DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  invitedBy    User         @relation("SentInvites", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, email])
+}
+
+// ============================================================================
+// WEBSITES, VERIFICATION & MONITORING
+// ============================================================================
+
+model Website {
+  id                    String             @id @default(uuid()) @db.Uuid
+  organizationId        String             @db.Uuid
+  clientId              String             @db.Uuid
+  name                  String
+  domain                String
+  primaryUrl            String
+  hostingProvider       String?
+  cmsPlatform           String?
+  environment           WebsiteEnvironment @default(PRODUCTION)
+  criticality           Criticality        @default(MEDIUM)
+  tags                  String[]           @default([])
+  healthStatus          HealthStatus       @default(UNKNOWN)
+  verificationStatus    VerificationStatus @default(PENDING)
+  monitoringEnabled     Boolean            @default(false)
+  scopeApproved         Boolean            @default(false)
+  scopeApprovedAt       DateTime?          @db.Timestamptz
+  scopeApprovedById     String?            @db.Uuid
+  consecutiveFailures   Int                @default(0)
+  lastCheckAt           DateTime?          @db.Timestamptz
+  lastSuccessfulCheckAt DateTime?          @db.Timestamptz
+  lastResponseTimeMs    Int?
+  lastHttpStatus        Int?
+  tlsExpiresAt          DateTime?          @db.Timestamptz
+  tlsIssuer             String?
+  baselineScanId        String?            @db.Uuid
+  isDemoData            Boolean            @default(false)
+  isDeleted             Boolean            @default(false)
+  deletedAt             DateTime?          @db.Timestamptz
+  createdAt             DateTime           @default(now()) @db.Timestamptz
+  updatedAt             DateTime           @updatedAt @db.Timestamptz
+
+  organization           Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client                 Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  verifications          DomainVerification[]
+  monitoringConfig       MonitoringConfiguration?
+  maintenanceWindows     MaintenanceWindow[]
+  scans                  Scan[]
+  scanObservations       ScanObservation[]
+  resourceInventories    ResourceInventory[]
+  findings               Finding[]
+  incidents              Incident[]
+  evidence               Evidence[]
+  analyticsConnections   AnalyticsConnection[]
+  analyticsSnapshots     AnalyticsSnapshot[]
+  searchConsoleSnapshots SearchConsoleSnapshot[]
+  performanceSnapshots   PerformanceSnapshot[]
+  seoCheckSnapshots      SeoCheckSnapshot[]
+  reports                Report[]
+
+  @@unique([organizationId, domain])
+  @@index([organizationId, healthStatus, isDeleted])
+  @@index([clientId, isDeleted])
+  @@index([verificationStatus, monitoringEnabled])
+}
+
+model DomainVerification {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  websiteId      String             @db.Uuid
+  method         String             @default("DNS_TXT")
+  token          String             @unique
+  dnsRecordName  String
+  dnsRecordValue String
+  status         VerificationStatus @default(PENDING)
+  lastCheckedAt  DateTime?          @db.Timestamptz
+  verifiedAt     DateTime?          @db.Timestamptz
+  expiresAt      DateTime           @db.Timestamptz
+  revokedAt      DateTime?          @db.Timestamptz
+  observedValues String[]           @default([])
+  lastError      String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz
+  updatedAt      DateTime           @updatedAt @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, status])
+  @@index([organizationId])
+}
+
+model MonitoringConfiguration {
+  id                     String   @id @default(uuid()) @db.Uuid
+  organizationId         String   @db.Uuid
+  websiteId              String   @unique @db.Uuid
+  checkIntervalSec       Int      @default(300)
+  integrityIntervalHours Int      @default(24)
+  allowedPaths           String[] @default(["/"])
+  criticalEndpoints      String[] @default([])
+  maxPagesPerScan        Int      @default(5)
+  timeoutMs              Int      @default(10000)
+  maxRedirects           Int      @default(5)
+  tlsExpiryWarningDays   Int      @default(30)
+  responseTimeWarningMs  Int      @default(2500)
+  followRedirects        Boolean  @default(true)
+  enablePlaywrightScan   Boolean  @default(true)
+  createdAt              DateTime @default(now()) @db.Timestamptz
+  updatedAt              DateTime @updatedAt @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model MaintenanceWindow {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  websiteId      String   @db.Uuid
+  title          String
+  reason         String?
+  startsAt       DateTime @db.Timestamptz
+  endsAt         DateTime @db.Timestamptz
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([websiteId, startsAt, endsAt])
+  @@index([organizationId])
+}
+
+// ============================================================================
+// SCANS, INVENTORY, FINDINGS & INCIDENTS
+// ============================================================================
+
+model Scan {
+  id                  String     @id @default(uuid()) @db.Uuid
+  organizationId      String     @db.Uuid
+  websiteId           String     @db.Uuid
+  type                ScanType
+  status              ScanStatus @default(QUEUED)
+  isBaseline          Boolean    @default(false)
+  isConfirmationProbe Boolean    @default(false)
+  probeLocation       String     @default("primary-local")
+  targetUrl           String
+  finalUrl            String?
+  httpStatus          Int?
+  responseTimeMs      Int?
+  redirectChain       Json?
+  dnsRecords          Json?
+  tlsInfo             Json?
+  securityHeaders     Json?
+  htmlFingerprint     String?
+  pageTitle           String?
+  usedPlaywright      Boolean    @default(false)
+  errorMessage        String?
+  startedAt           DateTime   @default(now()) @db.Timestamptz
+  completedAt         DateTime?  @db.Timestamptz
+  durationMs          Int?
+  isDemoData          Boolean    @default(false)
+  createdAt           DateTime   @default(now()) @db.Timestamptz
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website             @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  observations ScanObservation[]
+  resources    ResourceInventory[]
+  findings     Finding[]
+  evidence     Evidence[]
+  seoSnapshot  SeoCheckSnapshot?
+
+  @@index([websiteId, type, createdAt(sort: Desc)])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+}
+
+model ScanObservation {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  websiteId      String   @db.Uuid
+  scanId         String   @db.Uuid
+  url            String
+  category       String
+  key            String
+  valueJson      Json
+  observedAt     DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan         Scan         @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@index([scanId])
+  @@index([websiteId, category])
+}
+
+model ResourceInventory {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  websiteId      String   @db.Uuid
+  scanId         String   @db.Uuid
+  resourceType   String
+  url            String
+  isExternal     Boolean  @default(false)
+  sha256Hash     String?
+  contentType    String?
+  sizeBytes      Int?
+  integrityAttr  String?
+  metadata       Json?
+  observedAt     DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan         Scan         @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@index([scanId, resourceType])
+  @@index([websiteId, resourceType])
+}
+
+model Finding {
+  id              String        @id @default(uuid()) @db.Uuid
+  organizationId  String        @db.Uuid
+  websiteId       String        @db.Uuid
+  scanId          String?       @db.Uuid
+  dedupKey        String
+  affectedUrl     String
+  findingType     FindingType
+  severity        Severity
+  confidence      String        @default("MEDIUM")
+  title           String
+  description     String
+  previousValue   String?
+  currentValue    String?
+  previousHash    String?
+  currentHash     String?
+  status          FindingStatus @default(NEW)
+  reviewNotes     String?
+  reviewedById    String?       @db.Uuid
+  reviewedAt      DateTime?     @db.Timestamptz
+  firstObservedAt DateTime      @default(now()) @db.Timestamptz
+  lastObservedAt  DateTime      @default(now()) @db.Timestamptz
+  occurrenceCount Int           @default(1)
+  evidenceId      String?       @db.Uuid
+  isDemoData      Boolean       @default(false)
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website           @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan         Scan?             @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  reviewedBy   User?             @relation("ReviewedFindings", fields: [reviewedById], references: [id], onDelete: SetNull)
+  evidence     Evidence?         @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+  incidents    IncidentFinding[]
+
+  @@index([websiteId, dedupKey, status])
+  @@index([organizationId, severity, status])
+  @@index([createdAt(sort: Desc)])
+}
+
+model Incident {
+  id                String         @id @default(uuid()) @db.Uuid
+  organizationId    String         @db.Uuid
+  websiteId         String         @db.Uuid
+  dedupKey          String?
+  title             String
+  description       String?
+  severity          Severity       @default(MEDIUM)
+  status            IncidentStatus @default(OPEN)
+  assignedToId      String?        @db.Uuid
+  createdById       String?        @db.Uuid
+  resolutionSummary String?
+  acknowledgedAt    DateTime?      @db.Timestamptz
+  resolvedAt        DateTime?      @db.Timestamptz
+  reopenedAt        DateTime?      @db.Timestamptz
+  isDemoData        Boolean        @default(false)
+  createdAt         DateTime       @default(now()) @db.Timestamptz
+  updatedAt         DateTime       @updatedAt @db.Timestamptz
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website                 @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  assignedTo   User?                   @relation("AssignedIncidents", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User?                   @relation("CreatedIncidents", fields: [createdById], references: [id], onDelete: SetNull)
+  findings     IncidentFinding[]
+  notes        IncidentNote[]
+  timeline     IncidentTimelineEvent[]
+
+  @@index([organizationId, status, severity])
+  @@index([websiteId, status])
+  @@index([dedupKey, status])
+}
+
+model IncidentFinding {
+  incidentId String   @db.Uuid
+  findingId  String   @db.Uuid
+  linkedAt   DateTime @default(now()) @db.Timestamptz
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  finding  Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@id([incidentId, findingId])
+}
+
+model IncidentNote {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  incidentId     String   @db.Uuid
+  authorId       String   @db.Uuid
+  body           String
+  isInternal     Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incident     Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([incidentId, createdAt])
+}
+
+model IncidentTimelineEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  incidentId     String   @db.Uuid
+  actorId        String?  @db.Uuid
+  eventType      String
+  summary        String
+  metadata       Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incident     Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([incidentId, createdAt])
+}
+
+// ============================================================================
+// EVIDENCE VAULT & BLOCKCHAIN VERIFICATION
+// ============================================================================
+
+model Evidence {
+  id                 String          @id @default(uuid()) @db.Uuid
+  organizationId     String          @db.Uuid
+  clientId           String          @db.Uuid
+  websiteId          String          @db.Uuid
+  scanId             String?         @db.Uuid
+  evidenceType       String
+  title              String
+  storageProvider    String          @default("local")
+  storageKey         String
+  sha256Digest       String
+  fileSizeBytes      Int
+  mimeType           String
+  retentionDays      Int             @default(365)
+  retentionStatus    RetentionStatus @default(ACTIVE)
+  retentionUntil     DateTime?       @db.Timestamptz
+  verificationStatus String          @default("PENDING_ANCHORING")
+  metadata           Json?
+  isDemoData         Boolean         @default(false)
+  createdAt          DateTime        @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan         Scan?        @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  findings     Finding[]
+  merkleProofs MerkleProof[]
+
+  @@index([organizationId, websiteId, createdAt(sort: Desc)])
+  @@index([sha256Digest])
+}
+
+model EvidenceManifest {
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String       @db.Uuid
+  batchRef         String       @unique
+  canonicalPayload Json
+  manifestHash     String
+  merkleRoot       String
+  evidenceCount    Int
+  status           AnchorStatus @default(PENDING)
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  anchors      BlockchainAnchor[]
+  merkleProofs MerkleProof[]
+
+  @@index([organizationId, status])
+  @@index([merkleRoot])
+}
+
+model BlockchainAnchor {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  manifestId      String       @db.Uuid
+  merkleRoot      String
+  batchRef        String       @unique
+  network         String
+  chainId         Int?
+  contractAddress String?
+  txHash          String?
+  blockNumber     BigInt?
+  status          AnchorStatus @default(PENDING)
+  errorMessage    String?
+  anchoredAt      DateTime?    @db.Timestamptz
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @db.Timestamptz
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  manifest     EvidenceManifest @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+  merkleProofs MerkleProof[]
+
+  @@index([organizationId, status])
+  @@index([merkleRoot])
+  @@index([txHash])
+}
+
+model MerkleProof {
+  id         String   @id @default(uuid()) @db.Uuid
+  evidenceId String   @db.Uuid
+  manifestId String   @db.Uuid
+  anchorId   String?  @db.Uuid
+  leafHash   String
+  leafIndex  Int
+  proofJson  Json
+  merkleRoot String
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  evidence Evidence          @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  manifest EvidenceManifest  @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+  anchor   BlockchainAnchor? @relation(fields: [anchorId], references: [id], onDelete: SetNull)
+
+  @@unique([evidenceId, manifestId])
+  @@index([merkleRoot])
+}
+
+// ============================================================================
+// PERFORMANCE, ANALYTICS, SEARCH CONSOLE & SEO
+// ============================================================================
+
+model AnalyticsConnection {
+  id                    String              @id @default(uuid()) @db.Uuid
+  organizationId        String              @db.Uuid
+  websiteId             String              @db.Uuid
+  provider              IntegrationProvider
+  propertyId            String?
+  siteUrl               String?
+  encryptedAccessToken  String?
+  encryptedRefreshToken String?
+  tokenExpiresAt        DateTime?           @db.Timestamptz
+  scopes                String[]            @default([])
+  status                String              @default("DISCONNECTED")
+  lastSyncAt            DateTime?           @db.Timestamptz
+  lastSyncError         String?
+  connectedById         String?             @db.Uuid
+  createdAt             DateTime            @default(now()) @db.Timestamptz
+  updatedAt             DateTime            @updatedAt @db.Timestamptz
+
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website        Website                 @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  connectedBy    User?                   @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  gaSnapshots    AnalyticsSnapshot[]
+  gscSnapshots   SearchConsoleSnapshot[]
+
+  @@unique([websiteId, provider])
+  @@index([organizationId, provider])
+}
+
+model AnalyticsSnapshot {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  websiteId       String   @db.Uuid
+  connectionId    String?  @db.Uuid
+  periodStart     DateTime @db.Timestamptz
+  periodEnd       DateTime @db.Timestamptz
+  sessions        Int
+  engagedSessions Int
+  users           Int
+  conversions     Int?
+  landingPages    Json?
+  trafficChannels Json?
+  source          String   @default("GA4")
+  isDemoData      Boolean  @default(false)
+  importedAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website              @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  connection   AnalyticsConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId, periodStart, periodEnd])
+  @@index([organizationId])
+}
+
+model SearchConsoleSnapshot {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  websiteId       String   @db.Uuid
+  connectionId    String?  @db.Uuid
+  periodStart     DateTime @db.Timestamptz
+  periodEnd       DateTime @db.Timestamptz
+  clicks          Int
+  impressions     Int
+  ctr             Float
+  avgPosition     Float
+  topQueries      Json?
+  topPages        Json?
+  sitemaps        Json?
+  indexingSummary Json?
+  isDemoData      Boolean  @default(false)
+  importedAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website              @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  connection   AnalyticsConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId, periodStart, periodEnd])
+  @@index([organizationId])
+}
+
+model PerformanceSnapshot {
+  id               String                @id @default(uuid()) @db.Uuid
+  organizationId   String                @db.Uuid
+  websiteId        String                @db.Uuid
+  url              String
+  dataSource       PerformanceDataSource
+  strategy         String                @default("MOBILE")
+  lcpMs            Float?
+  inpMs            Float?
+  cls              Float?
+  ttfbMs           Float?
+  fcpMs            Float?
+  performanceScore Float?
+  rawMetrics       Json?
+  isDemoData       Boolean               @default(false)
+  capturedAt       DateTime              @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, dataSource, capturedAt(sort: Desc)])
+  @@index([organizationId])
+}
+
+model SeoCheckSnapshot {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  websiteId       String   @db.Uuid
+  scanId          String?  @unique @db.Uuid
+  robotsTxtOk     Boolean
+  robotsTxtUrl    String?
+  sitemapOk       Boolean
+  sitemapUrl      String?
+  canonicalUrl    String?
+  indexable       Boolean
+  httpsEnabled    Boolean
+  pageTitle       String?
+  metaDescription String?
+  brokenLinks     Json?
+  redirectIssues  Json?
+  issues          Json?
+  isDemoData      Boolean  @default(false)
+  capturedAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  website      Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan         Scan?        @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId, capturedAt(sort: Desc)])
+  @@index([organizationId])
+}
+
+// ============================================================================
+// NOTIFICATIONS, REPORTS, AUDIT & OPERATIONS
+// ============================================================================
+
+model Notification {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @db.Uuid
+  userId            String?   @db.Uuid
+  type              String
+  severity          Severity  @default(INFO)
+  title             String
+  message           String
+  dedupKey          String?
+  relatedEntityType String?
+  relatedEntityId   String?
+  isRead            Boolean   @default(false)
+  readAt            DateTime? @db.Timestamptz
+  emailSentAt       DateTime? @db.Timestamptz
+  createdAt         DateTime  @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isRead, createdAt(sort: Desc)])
+  @@index([userId, isRead])
+  @@index([dedupKey, createdAt])
+}
+
+model NotificationPreference {
+  id                     String   @id @default(uuid()) @db.Uuid
+  organizationId         String   @db.Uuid
+  userId                 String   @db.Uuid
+  inAppEnabled           Boolean  @default(true)
+  emailEnabled           Boolean  @default(false)
+  outageAlerts           Boolean  @default(true)
+  tlsExpiryAlerts        Boolean  @default(true)
+  securityChangeAlerts   Boolean  @default(true)
+  incidentAssignedAlerts Boolean  @default(true)
+  reportReadyAlerts      Boolean  @default(true)
+  tlsExpiryDaysThreshold Int      @default(30)
+  updatedAt              DateTime @updatedAt @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+}
+
+model Report {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  clientId        String?      @db.Uuid
+  websiteId       String?      @db.Uuid
+  type            ReportType
+  format          ReportFormat @default(PDF)
+  title           String
+  periodStart     DateTime     @db.Timestamptz
+  periodEnd       DateTime     @db.Timestamptz
+  status          ReportStatus @default(GENERATING)
+  storageProvider String       @default("local")
+  storageKey      String?
+  sha256Digest    String?
+  fileSizeBytes   Int?
+  clientVisible   Boolean      @default(false)
+  errorMessage    String?
+  generatedById   String       @db.Uuid
+  generatedAt     DateTime?    @db.Timestamptz
+  isDemoData      Boolean      @default(false)
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client?          @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  website      Website?         @relation(fields: [websiteId], references: [id], onDelete: SetNull)
+  generatedBy  User             @relation(fields: [generatedById], references: [id], onDelete: Restrict)
+  downloads    ReportDownload[]
+
+  @@index([organizationId, clientVisible, createdAt(sort: Desc)])
+  @@index([websiteId])
+}
+
+model ReportDownload {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  reportId       String   @db.Uuid
+  downloadedById String   @db.Uuid
+  ipAddress      String?
+  userAgent      String?
+  downloadedAt   DateTime @default(now()) @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  report       Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  downloadedBy User         @relation(fields: [downloadedById], references: [id], onDelete: Restrict)
+
+  @@index([reportId, downloadedAt(sort: Desc)])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @db.Uuid
+  actorId        String?  @db.Uuid
+  actorEmail     String?
+  action         String
+  entityType     String
+  entityId       String?
+  ipAddress      String?
+  userAgent      String?
+  metadata       Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  actor        User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+}
+
+model LoginHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String?  @db.Uuid
+  organizationId String?  @db.Uuid
+  email          String
+  success        Boolean
+  failureReason  String?
+  mfaUsed        Boolean  @default(false)
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+}
+
+model BackgroundJob {
+  id             String    @id @default(uuid()) @db.Uuid
+  queueName      String
+  jobId          String
+  jobType        String
+  organizationId String?   @db.Uuid
+  websiteId      String?   @db.Uuid
+  status         String
+  attempts       Int       @default(0)
+  payload        Json?
+  errorMessage   String?
+  startedAt      DateTime? @db.Timestamptz
+  completedAt    DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@unique([queueName, jobId])
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model PlatformSetting {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  value       Json
+  description String?
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@sentinel/demo-target",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Controlled local test target website for safe SENTINEL change-detection demonstrations",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  }
+}
