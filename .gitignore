@@ -37,6 +37,3 @@ contracts/typechain-types/
 Thumbs.db
 .vscode/
 .idea/
-
-backups/
-*.dump

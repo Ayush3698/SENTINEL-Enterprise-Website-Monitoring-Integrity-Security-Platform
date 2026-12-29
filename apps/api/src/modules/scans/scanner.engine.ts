@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { loadSafeHtml } from '../../lib/safeHtml.js';
 import fs from 'node:fs';
 import type { FindingType, Severity } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -87,7 +87,7 @@ function isExternalUrl(resourceUrl: string, baseUrl: string): boolean {
 }
 
 function computeHtmlFingerprint(html: string): string {
-  const $ = cheerio.load(html);
+  const $ = loadSafeHtml(html);
   const scripts = $('script')
     .map((_, el) => $(el).attr('src') || `inline:${sha256Hex($(el).html() || '').slice(0, 16)}`)
     .get();
@@ -428,7 +428,7 @@ export async function runIntegrityScan(
     }
   }
 
-  const $ = cheerio.load(html);
+  const $ = loadSafeHtml(html);
   const pageTitle = $('title').text().trim() || null;
   const htmlFingerprint = computeHtmlFingerprint(html);
   const isPageHttps = fetchRes.finalUrl.startsWith('https://');

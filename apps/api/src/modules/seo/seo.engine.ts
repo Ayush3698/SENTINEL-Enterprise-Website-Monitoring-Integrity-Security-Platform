@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { loadSafeHtml } from '../../lib/safeHtml.js';
 import { prisma } from '../../db/prisma.js';
 import { safeFetch } from '../../lib/httpClient.js';
 import { env } from '../../config/env.js';
@@ -34,7 +34,7 @@ export async function runTechnicalSeoCheck(websiteId: string, opts: { bypassScop
     }),
   ]);
 
-  const $ = cheerio.load(homeRes.body.toString('utf8'));
+  const $ = loadSafeHtml(homeRes.body.toString('utf8'));
   const pageTitle = $('title').text().trim() || null;
   const metaDescription = $('meta[name="description"]').attr('content')?.trim() || null;
   const canonicalUrl = $('link[rel="canonical"]').attr('href')?.trim() || null;

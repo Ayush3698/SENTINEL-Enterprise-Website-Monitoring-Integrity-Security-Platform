@@ -16,6 +16,22 @@ const boolFromEnv = (def: boolean) =>
       return v.toLowerCase() === 'true' || v === '1';
     });
 
+const REQUIRED_PROD_ENV_VARS = [
+  'DATABASE_URL',
+  'REDIS_URL',
+  'JWT_ACCESS_SECRET',
+  'JWT_REFRESH_SECRET',
+  'ENCRYPTION_KEY',
+] as const;
+
+const DEV_ONLY_DEFAULTS: Record<(typeof REQUIRED_PROD_ENV_VARS)[number], string> = {
+  DATABASE_URL: 'postgresql://sentinel:sentinel_dev_change_me@127.0.0.1:5435/sentinel?schema=public',
+  REDIS_URL: 'redis://:sentinel_redis_dev@127.0.0.1:6381',
+  JWT_ACCESS_SECRET: 'dev-only-access-secret-change-in-production-000000000000',
+  JWT_REFRESH_SECRET: 'dev-only-refresh-secret-change-in-production-000000000000',
+  ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+};
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_NAME: z.string().default('SENTINEL'),
@@ -25,22 +41,16 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   TRUST_PROXY: boolFromEnv(false),
 
-  DATABASE_URL: z
-    .string()
-    .min(1)
-    .default('postgresql://sentinel:sentinel_dev_change_me@127.0.0.1:5435/sentinel?schema=public'),
+  DATABASE_URL: z.string().min(1),
   ENABLE_RLS_CONTEXT: boolFromEnv(true),
 
-  REDIS_URL: z.string().min(1).default('redis://:sentinel_redis_dev@127.0.0.1:6381'),
+  REDIS_URL: z.string().min(1),
 
-  JWT_ACCESS_SECRET: z.string().min(32).default('dev-only-access-secret-change-in-production-000000000000'),
-  JWT_REFRESH_SECRET: z.string().min(32).default('dev-only-refresh-secret-change-in-production-000000000000'),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
-  ENCRYPTION_KEY: z
-    .string()
-    .regex(/^[0-9a-fA-F]{64}$/, 'ENCRYPTION_KEY must be 64 hex chars (32 bytes)')
-    .default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
+  ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'ENCRYPTION_KEY must be 64 hex chars (32 bytes)'),
   COOKIE_SECURE: boolFromEnv(false),
   COOKIE_DOMAIN: z.string().optional().default(''),
   CORS_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173'),
@@ -108,7 +118,26 @@ const envSchema = z.object({
   SCANNER_CHECK_EXPOSED_FILES: boolFromEnv(true),
 });
 
-const parsed = envSchema.safeParse(process.env);
+const effectiveEnv: Record<string, string | undefined> = { ...process.env };
+const isProduction = effectiveEnv.NODE_ENV === 'production';
+
+if (isProduction) {
+  const missing = REQUIRED_PROD_ENV_VARS.filter((key) => !effectiveEnv[key]?.trim());
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variable(s) in production: ${missing.join(', ')}. ` +
+        'Refusing to start with fallback defaults.'
+    );
+  }
+} else {
+  for (const key of REQUIRED_PROD_ENV_VARS) {
+    if (!effectiveEnv[key]?.trim()) {
+      effectiveEnv[key] = DEV_ONLY_DEFAULTS[key];
+    }
+  }
+}
+
+const parsed = envSchema.safeParse(effectiveEnv);
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
   process.exit(1);
@@ -117,19 +146,24 @@ if (!parsed.success) {
 export const env = parsed.data;
 
 if (env.NODE_ENV === 'production') {
-  if (env.JWT_ACCESS_SECRET.startsWith('dev-only') || env.JWT_REFRESH_SECRET.startsWith('dev-only')) {
+  if (
+    env.JWT_ACCESS_SECRET === DEV_ONLY_DEFAULTS.JWT_ACCESS_SECRET ||
+    env.JWT_REFRESH_SECRET === DEV_ONLY_DEFAULTS.JWT_REFRESH_SECRET ||
+    env.JWT_ACCESS_SECRET.startsWith('dev-only') ||
+    env.JWT_REFRESH_SECRET.startsWith('dev-only')
+  ) {
     throw new Error('Production requires explicit JWT_ACCESS_SECRET and JWT_REFRESH_SECRET');
   }
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     throw new Error('Production requires distinct JWT_ACCESS_SECRET and JWT_REFRESH_SECRET');
   }
-  if (env.ENCRYPTION_KEY === '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef') {
+  if (env.ENCRYPTION_KEY.toLowerCase() === DEV_ONLY_DEFAULTS.ENCRYPTION_KEY) {
     throw new Error('Production requires an explicit random ENCRYPTION_KEY');
   }
-  if (env.DATABASE_URL.includes('sentinel_dev_change_me')) {
+  if (env.DATABASE_URL === DEV_ONLY_DEFAULTS.DATABASE_URL || env.DATABASE_URL.includes('sentinel_dev_change_me')) {
     throw new Error('Production requires replacing the default development DATABASE_URL password');
   }
-  if (env.REDIS_URL.includes('sentinel_redis_dev')) {
+  if (env.REDIS_URL === DEV_ONLY_DEFAULTS.REDIS_URL || env.REDIS_URL.includes('sentinel_redis_dev')) {
     throw new Error('Production requires replacing the default development REDIS_URL password');
   }
   if (env.SCANNER_ALLOW_LOCAL_DEMO_TARGET) {
