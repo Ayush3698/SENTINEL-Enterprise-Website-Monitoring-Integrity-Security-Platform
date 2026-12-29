@@ -123,34 +123,54 @@ router.post(
     }
     assertMatchesAllowedDomain(parsedUrl, body.domain);
 
-    const website = await prisma.website.create({
-      data: {
+    const existingActive = await prisma.website.findFirst({
+      where: {
         organizationId: client.organizationId,
-        clientId: client.id,
-        name: body.name,
         domain: body.domain,
-        primaryUrl: body.primaryUrl,
-        hostingProvider: body.hostingProvider ?? null,
-        cmsPlatform: body.cmsPlatform ?? null,
-        environment: body.environment,
-        criticality: body.criticality,
-        tags: body.tags,
-        verificationStatus: 'PENDING',
-        monitoringEnabled: false, // NEVER enable recurring monitoring before DNS verification
-        scopeApproved: false,
-        monitoringConfig: {
-          create: {
-            organizationId: client.organizationId,
-            checkIntervalSec: body.checkIntervalSec,
-            integrityIntervalHours: body.integrityIntervalHours,
-            allowedPaths: body.allowedPaths,
-            criticalEndpoints: body.criticalEndpoints,
-            maxPagesPerScan: body.maxPagesPerScan,
+        isDeleted: false,
+      },
+      select: { id: true },
+    });
+    if (existingActive) {
+      throw Errors.conflict('This domain is already registered.');
+    }
+
+    let website;
+    try {
+      website = await prisma.website.create({
+        data: {
+          organizationId: client.organizationId,
+          clientId: client.id,
+          name: body.name,
+          domain: body.domain,
+          primaryUrl: body.primaryUrl,
+          hostingProvider: body.hostingProvider ?? null,
+          cmsPlatform: body.cmsPlatform ?? null,
+          environment: body.environment,
+          criticality: body.criticality,
+          tags: body.tags,
+          verificationStatus: 'PENDING',
+          monitoringEnabled: false, // NEVER enable recurring monitoring before DNS verification
+          scopeApproved: false,
+          monitoringConfig: {
+            create: {
+              organizationId: client.organizationId,
+              checkIntervalSec: body.checkIntervalSec,
+              integrityIntervalHours: body.integrityIntervalHours,
+              allowedPaths: body.allowedPaths,
+              criticalEndpoints: body.criticalEndpoints,
+              maxPagesPerScan: body.maxPagesPerScan,
+            },
           },
         },
-      },
-      include: { monitoringConfig: true, client: { select: { id: true, name: true } } },
-    });
+        include: { monitoringConfig: true, client: { select: { id: true, name: true } } },
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2002') {
+        throw Errors.conflict('This domain is already registered.');
+      }
+      throw err;
+    }
 
     // Automatically generate initial DNS TXT challenge
     const verification = await initiateDomainVerification(website.id);
@@ -258,10 +278,22 @@ router.delete(
       throw Errors.conflict('Website has evidence records under LEGAL_HOLD and cannot be deleted.');
     }
 
-    await prisma.website.update({
-      where: { id: existing.id },
-      data: { isDeleted: true, deletedAt: new Date(), monitoringEnabled: false },
-    });
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.domainVerification.updateMany({
+        where: { websiteId: existing.id, status: { in: ['PENDING', 'VERIFIED', 'FAILED'] } },
+        data: { status: 'REVOKED', revokedAt: now },
+      }),
+      prisma.website.update({
+        where: { id: existing.id },
+        data: {
+          isDeleted: true,
+          deletedAt: now,
+          monitoringEnabled: false,
+          scopeApproved: false,
+        },
+      }),
+    ]);
 
     await recordAuditLog({
       req,
@@ -271,6 +303,9 @@ router.delete(
       entityId: existing.id,
       metadata: { domain: existing.domain },
     });
+    if (env.NODE_ENV !== 'test') {
+      void syncRecurringMonitoringJobs().catch(() => {});
+    }
     return res.json({ success: true, data: { deleted: true } });
   })
 );

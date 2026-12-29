@@ -66,7 +66,25 @@ router.post(
     let organizationId = body.organizationId;
     if (organizationId) {
       assertCanAccessOrganization(req, organizationId);
+      const existingClient = await prisma.client.findFirst({
+        where: { organizationId, slug: body.slug },
+        select: { id: true, isArchived: true },
+      });
+      if (existingClient) {
+        throw Errors.conflict(
+          existingClient.isArchived
+            ? 'A client with this slug is archived. Restore it from the Clients page (show archived) instead of creating a duplicate.'
+            : 'A client with this slug already exists.'
+        );
+      }
     } else {
+      const existingOrg = await prisma.organization.findUnique({
+        where: { slug: `${body.slug}-org` },
+        select: { id: true },
+      });
+      if (existingOrg) {
+        throw Errors.conflict('A client organization with this slug already exists. If archived, restore it from the Clients page.');
+      }
       const org = await prisma.organization.create({
         data: {
           name: body.name,

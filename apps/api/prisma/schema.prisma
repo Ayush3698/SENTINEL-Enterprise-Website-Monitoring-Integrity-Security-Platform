@@ -427,7 +427,10 @@ model Website {
   seoCheckSnapshots      SeoCheckSnapshot[]
   reports                Report[]
 
-  @@unique([organizationId, domain])
+  // Active-only uniqueness is enforced via PostgreSQL partial unique index
+  // "Website_organizationId_domain_active_key" WHERE "isDeleted" = false
+  // (migration 20261229092000_website_partial_unique_domain).
+  @@index([organizationId, domain, isDeleted])
   @@index([organizationId, healthStatus, isDeleted])
   @@index([clientId, isDeleted])
   @@index([verificationStatus, monitoringEnabled])
