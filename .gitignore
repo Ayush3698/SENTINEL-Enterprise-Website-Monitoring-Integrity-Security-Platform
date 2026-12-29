@@ -20,6 +20,13 @@ coverage/
 playwright-report/
 test-results/
 
+# Local database backups & archives
+backups/
+*.dump
+*.dump.gz
+*.bak
+evidence-pre-cleanup-*.zip
+
 # Hardhat / Solidity
 contracts/cache/
 contracts/artifacts/
@@ -30,3 +37,6 @@ contracts/typechain-types/
 Thumbs.db
 .vscode/
 .idea/
+
+backups/
+*.dump
